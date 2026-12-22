@@ -16,6 +16,7 @@ import { compose, rewrite, supported } from './lib/rewrite.mjs'
 import { readState } from './lib/agentpurge.mjs'
 import { applyPrefs, resolve as resolvePlan } from './lib/plan.mjs'
 import { PENDING_KEY, decideRequest } from './lib/routing.mjs'
+import { LIMITS, frontmatter } from './lib/inventory.mjs'
 import { ensurePaths, loadCatalog, ownOptions, sync } from './lib/state.mjs'
 import { appendRoutingTrace } from './lib/topology.mjs'
 import { createStreamStripper, looksLikeRefusal, replyText, streamSlots, stripLeadingThink, stripThinkInPlace } from './lib/response.mjs'
@@ -57,14 +58,19 @@ function builtinText(e) {
   const file = join(root, rel)
   try {
     const st = statSync(file)
-    const key = `${file}|${st.mtimeMs}|${st.size}`
+    const isBuiltin = e.builtin === true
+    const key = `${file}|${st.mtimeMs}|${st.size}|${isBuiltin ? 1 : 0}`
     const hit = textCache.get(key)
     if (hit !== undefined) return hit
-    const body = readFileSync(file, 'utf8')
+    const raw = readFileSync(file, 'utf8')
+    // 与 lib/bundled.mjs / lib/inventory.mjs 保持同一口径：剥离 YAML frontmatter，
+    // 非内置条目同时按 LIMITS.textBytes 截断，防止重建前后注入正文变化导致 prompt cache 失效。
+    const { body } = frontmatter(raw)
+    const text = isBuiltin ? body : body.slice(0, LIMITS.textBytes)
     // 只留最近 64 条：一次注入只用到几条，缓存是为了省重复读，不是当索引
     if (textCache.size > 64) textCache.clear()
-    textCache.set(key, body)
-    return body
+    textCache.set(key, text)
+    return text
   } catch {
     return ''
   }

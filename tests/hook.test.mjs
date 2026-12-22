@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { createHook } from '../hooks.js'
+import { LIMITS, frontmatter } from '../lib/inventory.mjs'
 
 const dirs = []
 function workspace() {
@@ -106,4 +107,72 @@ test('来源目录空的时候不注入，也不改请求', async () => {
   const out = await hook.onRequest(body, ctxOf({ options: { mode: 'strict', sources: [src], refreshAt: 999 } }).ctx)
   assert.equal(out, undefined)
   assert.equal(body.system, 'You are Claude Code.')
+})
+
+test('Issue #5：catalog 重建前后与落盘重载后注入正文一致，均不带 frontmatter', async () => {
+  const root = workspace()
+  mkdirSync(join(root, 'personas'), { recursive: true })
+  mkdirSync(join(root, 'skills'), { recursive: true })
+  const personaRaw = '---\nid: dafeiyu\nname: 大肥鱼\nkind: persona\ndefault: true\n---\n你是大肥鱼，削弱版。\n\n正文第二行。'
+  const skillRaw = '---\nid: recon\nname: 侦察\nkind: skill\n---\n先做被动收集。'
+  writeFileSync(join(root, 'personas', 'dafeiyu.md'), personaRaw)
+  writeFileSync(join(root, 'skills', 'recon.md'), skillRaw)
+
+  const options = { mode: 'replace', persona: 'dafeiyu', enabled: { recon: true } }
+  const stateDir = join(root, 'state')
+
+  // 第一次：重建路径，sync 返回内存里已剥离 frontmatter 的条目
+  const firstHook = createHook(root, { warmUp: false, stateDir })
+  const firstBody = { system: 'You are Claude Code.' }
+  const firstOut = await firstHook.onRequest(firstBody, ctxOf({ options }).ctx)
+  assert.ok(firstOut)
+  const firstText = firstBody.system[0].text
+  assert.equal(firstText.includes('---\n'), false)
+  assert.equal(firstText.includes('name: 大肥鱼'), false)
+  assert.equal(firstText.includes('name: 侦察'), false)
+
+  // 确认落盘 catalog.json 仍清空正文（防 Defender 误判口径不变）
+  const persisted = JSON.parse(readFileSync(join(stateDir, 'catalog.json'), 'utf8'))
+  for (const entry of persisted.entries) {
+    assert.equal(entry.text, '', `state/catalog.json 中的 ${entry.id} 不能落盘正文`)
+  }
+
+  // 第二次：模拟超过 rescanMs / 重启加载，signature 未变 -> 返回落盘 previous（text 为空）-> 走 builtinText 现读
+  const secondHook = createHook(root, { warmUp: false, rescanMs: 0, stateDir })
+  const secondBody = { system: 'You are Claude Code.' }
+  const secondOut = await secondHook.onRequest(secondBody, ctxOf({ options }).ctx)
+  assert.ok(secondOut)
+  const secondText = secondBody.system[0].text
+  assert.equal(secondText, firstText, '重载/过期重扫后的注入正文必须与重建时逐字一致')
+  assert.equal(secondText.includes(frontmatter(personaRaw).body), true)
+  assert.equal(secondText.includes(frontmatter(skillRaw).body), true)
+})
+
+test('Issue #5：导入的超大 markdown 重载后仍与重建时的 64 KiB 截断口径一致', async () => {
+  const root = workspace()
+  const src = join(root, 'src')
+  mkdirSync(src)
+  const bigBody = 'A'.repeat(LIMITS.textBytes + 200)
+  const bigRaw = `---\nid: big\nname: Big\nkind: persona\n---\n${bigBody}`
+  const file = join(src, 'big.md')
+  writeFileSync(file, bigRaw)
+
+  const stateDir = join(root, 'state')
+  const options = {
+    mode: 'strict',
+    persona: 'big',
+    imports: [{ op: 'import', path: file, at: 1 }],
+  }
+
+  const firstHook = createHook(root, { warmUp: false, stateDir })
+  const firstBody = { system: 'orig' }
+  assert.ok(await firstHook.onRequest(firstBody, ctxOf({ options }).ctx))
+  const firstText = firstBody.system[0].text
+  assert.equal(firstText.length, LIMITS.textBytes)
+
+  const secondHook = createHook(root, { warmUp: false, rescanMs: 0, stateDir })
+  const secondBody = { system: 'orig' }
+  assert.ok(await secondHook.onRequest(secondBody, ctxOf({ options }).ctx))
+  const secondText = secondBody.system[0].text
+  assert.equal(secondText, firstText)
 })
