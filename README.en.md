@@ -27,7 +27,7 @@ This is a single-package **page plugin + gateway hook** for magpie—not a FISH 
 | npm | [`@fish-under-sea/magpie-purge`](https://www.npmjs.com/package/@fish-under-sea/magpie-purge) |
 | Repository | <https://github.com/Fish-under-sea/magpie-purge> |
 | Sidebar Title | 破甲&注入 (`magpie.page.titles`) |
-| Current Version | `0.9.1` |
+| Current Version | `0.9.2` |
 | License | MIT |
 
 ## ✨ Features & What It Solves
