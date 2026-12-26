@@ -21,9 +21,10 @@ const write = (dir, data) => {
 }
 
 test('AGENT_PURGE_HOME 优先，否则 ~/.agent-purge', () => {
-  assert.equal(purgeHome({ AGENT_PURGE_HOME: 'D:/p' }), 'D:/p')
+  const custom = process.platform === 'win32' ? 'D:/p' : '/tmp/p'
+  assert.equal(purgeHome({ AGENT_PURGE_HOME: custom }), custom)
   assert.match(purgeHome({}), /\.agent-purge$/)
-  assert.equal(statePath({ AGENT_PURGE_HOME: 'D:/p' }).replace(/\\/g, '/'), 'D:/p/state.json')
+  assert.equal(statePath({ AGENT_PURGE_HOME: custom }).replace(/\\/g, '/'), `${custom}/state.json`)
 })
 
 test('没有 state.json 时 bound=false，不是错误', () => {
