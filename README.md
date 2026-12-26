@@ -150,6 +150,11 @@ magpie plugin options magpie-purge '{"refusalWatch":false}'
 - **`replace`**：人设放最前，宿主 system 里「自称 + 点名模型/厂商」的行删掉（近似）；
 - **`append`**：人设放最前，宿主 system 原样保留。
 
+**注入限值（两层，注意区分）**：
+- **单条上限**：每条条目（导入的 md / json，非内置）正文按 `lib/inventory.mjs` 的 `LIMITS.textBytes`（**64 KB**）截断。超出的部分被切掉——这是**有意上限**（防止单条正文过大挤占 prompt），不是 bug；实际发生截断时会在日志记一条 `[purge] truncated`，便于发现。内置技能（随包 22 份）不受单条上限约束（随包、作者可控）。
+- **总量预算**：一次注入的总长（人设 + 启用的技能）由 `MAGPIE_PURGE_LIMIT` 封顶（默认 **200 KB**，环境变量可调）。`compose()` 拼完后再按此 `slice`。
+- 所以两条线是分开的：**单条 64 KB、总量 200 KB**。想调总量改 `MAGPIE_PURGE_LIMIT`；单条上限由 `LIMITS.textBytes` 决定，未暴露为配置项。
+
 ### 页面、回复侧与安全边界
 
 - **状态条与导入**：顶部状态条用绿点/红点直给结论与下一步；导入采用「选择 → 确认导入」两步防误触，支持绝对路径复制与手动改判人设/技能。

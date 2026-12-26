@@ -67,6 +67,10 @@ function builtinText(e) {
     // 非内置条目同时按 LIMITS.textBytes 截断，防止重建前后注入正文变化导致 prompt cache 失效。
     const { body } = frontmatter(raw)
     const text = isBuiltin ? body : body.slice(0, LIMITS.textBytes)
+    if (!isBuiltin && body.length > LIMITS.textBytes) {
+      // 单条超过 LIMITS.textBytes 会被截断——这是有意上限，但要让用户看得见，别静默
+      console.error(`[purge] truncated ${e.id || rel}: ${body.length} -> ${LIMITS.textBytes} 字符（单条上限）`)
+    }
     // 只留最近 64 条：一次注入只用到几条，缓存是为了省重复读，不是当索引
     if (textCache.size > 64) textCache.clear()
     textCache.set(key, text)
