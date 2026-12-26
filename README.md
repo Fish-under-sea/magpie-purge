@@ -151,9 +151,9 @@ magpie plugin options magpie-purge '{"refusalWatch":false}'
 - **`append`**：人设放最前，宿主 system 原样保留。
 
 **注入限值（两层，注意区分）**：
-- **单条上限**：每条条目（导入的 md / json，非内置）正文按 `lib/inventory.mjs` 的 `LIMITS.textBytes`（**64 KB**）截断。超出的部分被切掉——这是**有意上限**（防止单条正文过大挤占 prompt），不是 bug；实际发生截断时会在日志记一条 `[purge] truncated`，便于发现。内置技能（随包 22 份）不受单条上限约束（随包、作者可控）。
-- **总量预算**：一次注入的总长（人设 + 启用的技能）由 `MAGPIE_PURGE_LIMIT` 封顶（默认 **200 KB**，环境变量可调）。`compose()` 拼完后再按此 `slice`。
-- 所以两条线是分开的：**单条 64 KB、总量 200 KB**。想调总量改 `MAGPIE_PURGE_LIMIT`；单条上限由 `LIMITS.textBytes` 决定，未暴露为配置项。
+- **单条上限**：非内置条目（导入的 `.md` / `.markdown` / `.txt` / ZIP 内 markdown，以及页面 `inline` 条目）的正文按 `lib/inventory.mjs` 的 `LIMITS.textBytes`（**`64 * 1024` = 65536 个 UTF-16 字符**，按 JS `.slice()` 计；纯 ASCII 约 64 KiB，中文等 BMP 字符按 UTF-8 约 3 字节/字符）截断。扫描与回退现读阶段实际发生截断时，会记一条 `[purge] truncated` 日志（`inline` 条目在页面保存阶段已按同样上限校验）。内置技能（随包 22 份）与内置人设不受单条字符上限约束（`lib/bundled.mjs` 单文件读取上限为 `256 KiB` 字节）。
+- **总量上限**：`compose()`（`lib/rewrite.mjs`）把人设与已启用技能拼成一段后，默认按 `limit = 64 * 1024`（**65536 个 UTF-16 字符**）执行 `.slice(0, limit)`。`hooks.js` 调用时未传覆盖值，当前**没有**环境变量可调总量上限，超出部分会被静默截断（例如同时启用全部 22 份内置技能约 8.9 万字符时，尾部会被截掉）。
+- 两者目前数值同为 `65536` 字符，但作用于不同阶段（单条入表/现读 vs 拼接注入），且均未暴露为配置项。
 
 ### 页面、回复侧与安全边界
 

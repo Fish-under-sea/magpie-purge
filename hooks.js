@@ -34,7 +34,7 @@ const here = dirname(fileURLToPath(import.meta.url))
       kind: e.kind === 'skill' ? 'skill' : 'persona',
       status: 'ok',
       injectable: true,
-      text: String(e.text).slice(0, 64 * 1024),
+      text: String(e.text).slice(0, LIMITS.textBytes),
       digest: String(e.digest || ''),
       history: [],
       meta: { format: 'inline' },
@@ -69,7 +69,9 @@ function builtinText(e) {
     const text = isBuiltin ? body : body.slice(0, LIMITS.textBytes)
     if (!isBuiltin && body.length > LIMITS.textBytes) {
       // 单条超过 LIMITS.textBytes 会被截断——这是有意上限，但要让用户看得见，别静默
-      console.error(`[purge] truncated ${e.id || rel}: ${body.length} -> ${LIMITS.textBytes} 字符（单条上限）`)
+      try {
+        console.error(`[purge] truncated ${e.id || rel}: ${body.length} -> ${LIMITS.textBytes} 字符（单条上限）`)
+      } catch { /* 控制台不可用就算了 */ }
     }
     // 只留最近 64 条：一次注入只用到几条，缓存是为了省重复读，不是当索引
     if (textCache.size > 64) textCache.clear()

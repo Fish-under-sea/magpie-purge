@@ -2,7 +2,11 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -13,6 +17,6 @@ jobs:
         with:
           node-version: 22
       - name: Run tests
-        run: node --test "tests/*.test.mjs"
+        run: npm test
       - name: Lint package (publint)
         run: npx --yes publint
