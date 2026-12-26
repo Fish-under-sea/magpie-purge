@@ -176,3 +176,56 @@ test('Issue #5：导入的超大 markdown 重载后仍与重建时的 64 KiB 截
   const secondText = secondBody.system[0].text
   assert.equal(secondText, firstText)
 })
+
+test('PR #6：非内置条目超 LIMITS.textBytes 时记录 [purge] truncated 告警，内置条目不告警', async () => {
+  const root = workspace()
+  const personasDir = join(root, 'personas')
+  const src = join(root, 'src')
+  mkdirSync(personasDir, { recursive: true })
+  mkdirSync(src, { recursive: true })
+
+  // 内置人设超过 65536 字符（但小于 lib/bundled.mjs 的 256 KiB 文件上限）
+  const bigBuiltin = `---\nid: big-builtin\nname: BigBuiltin\nkind: persona\n---\n${'B'.repeat(LIMITS.textBytes + 100)}`
+  writeFileSync(join(personasDir, 'big-builtin.md'), bigBuiltin)
+
+  const bigImportFile = join(src, 'big-import.md')
+  const bigImport = `---\nid: big-import\nname: BigImport\nkind: persona\n---\n${'C'.repeat(LIMITS.textBytes + 150)}`
+  writeFileSync(bigImportFile, bigImport)
+
+  const stateDir = join(root, 'state')
+  const warnings = []
+  const origError = console.error
+  console.error = (...args) => warnings.push(args.map(String).join(' '))
+  try {
+    // 第一次扫描：makeTextEntry 触发非内置告警；内置不触发
+    const firstHook = createHook(root, { warmUp: false, stateDir })
+    const importOpts = {
+      mode: 'strict',
+      persona: 'big-import',
+      imports: [{ op: 'import', path: bigImportFile, at: 1 }],
+    }
+    assert.ok(await firstHook.onRequest({ system: 'orig' }, ctxOf({ options: importOpts }).ctx))
+    assert.ok(warnings.some((w) => w.includes('[purge] truncated') && w.includes(`${LIMITS.textBytes + 150} -> ${LIMITS.textBytes}`)))
+
+    // 第二次重载：builtinText 现读触发非内置告警
+    warnings.length = 0
+    const secondHook = createHook(root, { warmUp: false, rescanMs: 0, stateDir })
+    assert.ok(await secondHook.onRequest({ system: 'orig' }, ctxOf({ options: importOpts }).ctx))
+    assert.ok(warnings.some((w) => w.includes('[purge] truncated') && w.includes('big-import')))
+
+    // 内置超长条目：单条读取不截断、不告警；但最终仍受 compose() 默认 65536 字符总量上限截断
+    warnings.length = 0
+    const builtinOpts = {
+      mode: 'strict',
+      persona: 'big-builtin',
+      imports: [{ op: 'import', path: bigImportFile, at: 1 }],
+    }
+    const catalog = await secondHook.ensureCatalog(builtinOpts)
+    const picked = secondHook.pick(catalog, builtinOpts, null, '')
+    assert.equal(picked.persona.text.length, LIMITS.textBytes + 100)
+    assert.equal(picked.text.length, LIMITS.textBytes)
+    assert.equal(warnings.some((w) => w.includes('big-builtin')), false)
+  } finally {
+    console.error = origError
+  }
+})

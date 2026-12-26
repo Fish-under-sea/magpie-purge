@@ -117,6 +117,10 @@ magpie plugin options magpie-purge '{"refusalWatch":false}'
 - **`replace`**: prepends the persona and strips lines in the host system prompt that both self-identify and name a model/vendor.
 - **`append`**: prepends the persona while preserving the original host system prompt.
 
+**Injection limits (two separate stages)**:
+- **Per-entry cap**: non-bundled entries (imported `.md` / `.markdown` / `.txt` / markdown inside ZIPs, and inline `options.inline` entries) are truncated to `LIMITS.textBytes` in `lib/inventory.mjs` (**`64 * 1024` = 65536 UTF-16 code units**, sliced via JS `.slice()`, not UTF-8 bytes). Actual truncation during scan or fallback read logs `[purge] truncated` (`inline` entries are checked against the same limit on save). The 22 bundled skills and base persona are exempt from this per-entry character cap (`lib/bundled.mjs` caps each raw file at `256 KiB` bytes).
+- **Composed total cap**: `compose()` in `lib/rewrite.mjs` defaults to `limit = 64 * 1024` (**65536 UTF-16 code units**) and slices the final composed prompt (persona + enabled skills) silently. `hooks.js` passes no override, and no environment variable is currently exposed to adjust either cap.
+
 ### UI, Response Hooks & Boundaries
 
 - **Two-step import & status bar**: Top status bar shows live injection state and a one-click next action; imports use a two-step Select → Import flow to prevent accidental writes.
