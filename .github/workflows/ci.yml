@@ -17,6 +17,6 @@ jobs:
         with:
           node-version: 22
       - name: Run tests
-        run: npm test
+        run: node --test "tests/*.test.mjs"
       - name: Lint package (publint)
         run: npx --yes publint
